@@ -167,6 +167,7 @@ rules:
   - clusterprojecttypes/status
   - clusterresourcetypes/status
   - clustertraits/status
+  - clusterworkflowengines/status
   - clusterworkflowplanes/status
   - clusterworkflows/status
   - componentreleases/status
@@ -203,6 +204,14 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - openchoreo.dev
+  resources:
+  - clusterworkflowengines
+  verbs:
+  - get
+  - list
+  - watch
 - apiGroups:
   - openchoreo.dev
   resources:

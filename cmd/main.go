@@ -37,6 +37,7 @@ import (
 	"github.com/openchoreo/openchoreo/internal/controller/clusterresourcetype"
 	"github.com/openchoreo/openchoreo/internal/controller/clustertrait"
 	"github.com/openchoreo/openchoreo/internal/controller/clusterworkflow"
+	"github.com/openchoreo/openchoreo/internal/controller/clusterworkflowengine"
 	"github.com/openchoreo/openchoreo/internal/controller/clusterworkflowplane"
 	"github.com/openchoreo/openchoreo/internal/controller/component"
 	"github.com/openchoreo/openchoreo/internal/controller/componentrelease"
@@ -194,6 +195,11 @@ func setupControlPlaneControllers(
 			CacheVersion:        "v2",
 			PlaneClientProvider: planeClientProvider,
 			APIReader:           mgr.GetAPIReader(),
+		},
+		&clusterworkflowengine.Reconciler{
+			Client:        c,
+			Scheme:        s,
+			GatewayClient: gwClient,
 		},
 		&project.Reconciler{Client: c, Scheme: s},
 		&clusterprojecttype.Reconciler{Client: c, Scheme: s},
