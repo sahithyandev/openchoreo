@@ -13,14 +13,34 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	addr := envOrDefault("MODULE_LISTEN_ADDRESS", ":8080")
 	capabilities := splitCapabilities(os.Getenv("MODULE_CAPABILITIES"))
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		logger.Error("Failed to load in-cluster Kubernetes configuration", "error", err)
+		os.Exit(1)
+	}
+	dynamicClient, err := dynamic.NewForConfig(config)
+	if err != nil {
+		logger.Error("Failed to create Kubernetes dynamic client", "error", err)
+		os.Exit(1)
+	}
+	kubeClient, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		logger.Error("Failed to create Kubernetes client", "error", err)
+		os.Exit(1)
+	}
+	backend := NewArgoBackend(dynamicClient, kubeClient, envOrDefault("ARGO_NAMESPACE", "default"))
 
-	srv := NewHTTPServer(addr, NewServer(logger, capabilities).Handler())
+	srv := NewHTTPServer(addr, NewServer(logger, capabilities, backend).Handler())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
