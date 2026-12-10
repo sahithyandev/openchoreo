@@ -263,6 +263,7 @@ func setupControlPlaneControllers(
 			Client:              c,
 			Scheme:              s,
 			PlaneClientProvider: planeClientProvider,
+			GatewayClient:       gwClient,
 			CELCostLimit:        celCostLimit,
 			RenderTimeout:       renderTimeout,
 		},

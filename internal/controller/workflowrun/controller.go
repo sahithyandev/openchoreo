@@ -7,6 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	openchoreodevv1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
+	gatewayClient "github.com/openchoreo/openchoreo/internal/clients/gateway"
 	kubernetesClient "github.com/openchoreo/openchoreo/internal/clients/kubernetes"
 	"github.com/openchoreo/openchoreo/internal/cmdutil"
 	"github.com/openchoreo/openchoreo/internal/controller"
@@ -34,6 +38,7 @@ type Reconciler struct {
 	client.Client
 	Scheme              *runtime.Scheme
 	PlaneClientProvider kubernetesClient.WorkflowPlaneClientProvider
+	GatewayClient       *gatewayClient.Client
 
 	// Pipeline is the workflow rendering pipeline, shared across all reconciliations.
 	// This enables CEL environment caching across different workflow runs and reconciliations.
@@ -61,7 +66,8 @@ type Reconciler struct {
 // +kubebuilder:rbac:groups=openchoreo.dev,resources=clustercomponenttypes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=openchoreo.dev,resources=workloads,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=openchoreo.dev,resources=secretreferences,verbs=get;list;watch
-// +kubebuilder:rbac:groups=argoproj.io,resources=workflows,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowengines,verbs=get;list;watch
+// +kubebuilder:rbac:groups=openchoreo.dev,resources=clusterworkflowplanes,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -151,6 +157,20 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 
 	// Convert to a unified Workflow object for downstream compatibility
 	workflowSpec := workflowResult.GetWorkflowSpec()
+	engineName := "argo"
+	if workflowSpec.EngineRef != nil && workflowSpec.EngineRef.Name != "" {
+		engineName = workflowSpec.EngineRef.Name
+	}
+	engine := &openchoreodevv1alpha1.ClusterWorkflowEngine{}
+	if err := r.Get(ctx, types.NamespacedName{Name: engineName}, engine); err != nil {
+		setWorkflowPlaneResolutionFailedCondition(workflowRun, fmt.Errorf("failed to resolve workflow engine %q: %w", engineName, err))
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+	}
+	enginePlane := &openchoreodevv1alpha1.ClusterWorkflowPlane{}
+	if err := r.Get(ctx, types.NamespacedName{Name: engine.Spec.WorkflowPlaneRef.Name}, enginePlane); err != nil {
+		setWorkflowPlaneResolutionFailedCondition(workflowRun, fmt.Errorf("failed to resolve workflow engine plane: %w", err))
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+	}
 	workflow := &openchoreodevv1alpha1.Workflow{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      workflowResult.GetName(),
@@ -184,25 +204,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	}
 
 	// Sync existing workflow run status
-	if workflowRun.Status.RunReference != nil && workflowRun.Status.RunReference.Name != "" && workflowRun.Status.RunReference.Namespace != "" {
-		runResource := &unstructured.Unstructured{}
-		runResource.SetAPIVersion(workflowRun.Status.RunReference.APIVersion)
-		runResource.SetKind(workflowRun.Status.RunReference.Kind)
-		err = wpClient.Get(ctx, types.NamespacedName{
-			Name:      workflowRun.Status.RunReference.Name,
-			Namespace: workflowRun.Status.RunReference.Namespace,
-		}, runResource)
-
-		if err == nil {
-			return r.syncWorkflowRunStatus(workflowRun, runResource), nil
-		} else if !errors.IsNotFound(err) {
-			logger.Error(err, "failed to get run resource",
-				"runName", workflowRun.Status.RunReference.Name,
-				"runNamespace", workflowRun.Status.RunReference.Namespace)
+	if workflowRun.Status.RunReference != nil && workflowRun.Status.RunReference.Name != "" {
+		status, err := r.getAdapterRun(ctx, engine, enginePlane, workflowRun.Status.RunReference.Name)
+		if err != nil {
+			logger.Error(err, "failed to get workflow run from engine adapter")
 			return ctrl.Result{Requeue: true}, nil
 		}
-		setWorkflowNotFoundCondition(workflowRun)
-		return ctrl.Result{}, nil
+		return syncAdapterRunStatus(workflowRun, status), nil
 	}
 
 	// Copy TTL from Workflow to WorkflowRun if not already set
@@ -261,13 +269,127 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 		return renderFailureResult(workflowRun, err), nil
 	}
 
-	runResNamespace, err := extractRunResourceNamespace(output.Resource)
+	resources, err := r.applyRenderedResources(ctx, workflowRun, output.Resources, wpClient)
 	if err != nil {
-		logger.Error(err, "failed to extract namespace from rendered resource")
+		logger.Error(err, "failed to apply rendered resources", "workflowrun", workflowRun.Name)
 		return ctrl.Result{Requeue: true}, nil
 	}
+	workflowRun.Status.Resources = resources
+	if err := r.createAdapterRun(ctx, engine, enginePlane, workflowRun, output.Resource); err != nil {
+		logger.Error(err, "failed to create workflow run through engine adapter", "engine", engine.Name)
+		return ctrl.Result{Requeue: true}, nil
+	}
+	return ctrl.Result{Requeue: true}, nil
+}
 
-	return r.ensureRunResource(ctx, workflowRun, output, runResNamespace, wpClient), nil
+type adapterRunStatus struct {
+	RunRef      string       `json:"runRef"`
+	State       string       `json:"state"`
+	Message     string       `json:"message"`
+	StartedAt   *metav1.Time `json:"startedAt"`
+	CompletedAt *metav1.Time `json:"completedAt"`
+	Tasks       []struct {
+		Name        string       `json:"name"`
+		State       string       `json:"state"`
+		Message     string       `json:"message"`
+		StartedAt   *metav1.Time `json:"startedAt"`
+		CompletedAt *metav1.Time `json:"completedAt"`
+	} `json:"tasks"`
+}
+
+func (r *Reconciler) adapterRequest(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, methodPath string, body []byte) ([]byte, error) {
+	if r.GatewayClient == nil {
+		return nil, fmt.Errorf("cluster gateway client is not configured")
+	}
+	svc := engine.Spec.Adapter.ServiceRef
+	base := fmt.Sprintf("api/v1/namespaces/%s/services/http:%s:%d/proxy", url.PathEscape(svc.Namespace), url.PathEscape(svc.Name), svc.Port)
+	path := base + "/api/" + url.PathEscape(engine.Spec.Adapter.APIVersion) + methodPath
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var resp *http.Response
+	var err error
+	if body == nil {
+		resp, err = r.GatewayClient.ProxyK8sRequest(ctx, "workflowplane", plane.Spec.PlaneID, "_cluster", plane.Name, path, "")
+	} else {
+		resp, err = r.GatewayClient.PostK8sRequest(ctx, "workflowplane", plane.Spec.PlaneID, "_cluster", plane.Name, path, body)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("engine adapter returned HTTP %d: %s", resp.StatusCode, string(data))
+	}
+	return data, nil
+}
+
+func (r *Reconciler) createAdapterRun(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, run *openchoreodevv1alpha1.WorkflowRun, template map[string]any) error {
+	body, err := json.Marshal(map[string]any{"workflowRunUid": string(run.UID), "runTemplate": template})
+	if err != nil {
+		return err
+	}
+	data, err := r.adapterRequest(ctx, engine, plane, "/workflow-runs", body)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		RunRef string `json:"runRef"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return err
+	}
+	if result.RunRef == "" {
+		return fmt.Errorf("engine adapter response has no runRef")
+	}
+	run.Status.RunReference = &openchoreodevv1alpha1.ResourceReference{APIVersion: engine.Spec.Adapter.APIVersion, Kind: "WorkflowRun", Name: result.RunRef}
+	return nil
+}
+
+func (r *Reconciler) getAdapterRun(ctx context.Context, engine *openchoreodevv1alpha1.ClusterWorkflowEngine, plane *openchoreodevv1alpha1.ClusterWorkflowPlane, runRef string) (*adapterRunStatus, error) {
+	data, err := r.adapterRequest(ctx, engine, plane, "/workflow-runs/"+url.PathEscape(runRef), nil)
+	if err != nil {
+		return nil, err
+	}
+	var status adapterRunStatus
+	err = json.Unmarshal(data, &status)
+	return &status, err
+}
+
+func syncAdapterRunStatus(run *openchoreodevv1alpha1.WorkflowRun, status *adapterRunStatus) ctrl.Result {
+	run.Status.Tasks = make([]openchoreodevv1alpha1.WorkflowTask, 0, len(status.Tasks))
+	for _, task := range status.Tasks {
+		phase := task.State
+		if phase == "Cancelled" {
+			phase = "Failed"
+		}
+		run.Status.Tasks = append(run.Status.Tasks, openchoreodevv1alpha1.WorkflowTask{
+			Name: task.Name, Phase: phase, Message: task.Message,
+			StartedAt: task.StartedAt, CompletedAt: task.CompletedAt,
+		})
+	}
+	if status.StartedAt != nil {
+		run.Status.StartedAt = status.StartedAt
+	}
+	if status.CompletedAt != nil {
+		run.Status.CompletedAt = status.CompletedAt
+	}
+	switch status.State {
+	case "Running":
+		setWorkflowRunningCondition(run)
+		return ctrl.Result{RequeueAfter: 20 * time.Second}
+	case "Succeeded":
+		setWorkflowSucceededCondition(run)
+		return ctrl.Result{Requeue: true}
+	case "Failed", "Cancelled":
+		setWorkflowFailedCondition(run)
+		return ctrl.Result{}
+	default:
+		return ctrl.Result{Requeue: true}
+	}
 }
 
 // renderFailureResult records a render failure - from either entry point, externalRef
