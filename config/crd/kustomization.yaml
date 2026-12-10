@@ -33,6 +33,7 @@ resources:
   - bases/openchoreo.dev_authzrolebindings.yaml
   - bases/openchoreo.dev_clusterauthzroles.yaml
   - bases/openchoreo.dev_clusterauthzrolebindings.yaml
+  - bases/openchoreo.dev_clusterworkflowengines.yaml
   - bases/openchoreo.dev_clusterworkflowplanes.yaml
   - bases/openchoreo.dev_clusterdataplanes.yaml
   - bases/openchoreo.dev_clusterobservabilityplanes.yaml
