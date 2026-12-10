@@ -7,7 +7,7 @@ replicaCount: 1
 
 # This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
 image:
-  # Placeholder image; replace with the Argo module adapter image when implemented.
+  # Argo workflow engine adapter image.
   repository: ghcr.io/openchoreo/argo-module-adapter
   # This sets the pull policy for images.
   pullPolicy: IfNotPresent
@@ -96,15 +96,15 @@ readinessProbe:
     path: /healthz
     port: http
 
-# Boilerplate adapter configuration. Values are mounted for the future adapter implementation.
+# Adapter API configuration.
 adapter:
   port: 8080
   engineName: argo
-  capabilities: []
+  capabilities: [logs, events, cancel, delete]
   secretRefs: []
 
 engine:
-  # Namespace where the Argo Workflows controller and run resources are installed.
+  # Namespace where Argo Workflow runs and the adapter's run-resource permissions live.
   namespace: ""
 
 # Placeholder network policy settings for adapter ingress and egress.
