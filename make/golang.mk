@@ -17,6 +17,7 @@ GO_BUILD_BINARIES := \
 	openchoreo-api:$(PROJECT_DIR)/cmd/openchoreo-api/main.go \
 	observer:$(PROJECT_DIR)/cmd/observer/main.go \
 	event-forwarder:$(PROJECT_DIR)/cmd/event-forwarder/main.go \
+	argo-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-argo-module/adapter \
 	cluster-gateway:$(PROJECT_DIR)/cmd/cluster-gateway \
 	cluster-agent:$(PROJECT_DIR)/cmd/cluster-agent \
 	remote-agent:$(PROJECT_DIR)/cmd/remote-agent \

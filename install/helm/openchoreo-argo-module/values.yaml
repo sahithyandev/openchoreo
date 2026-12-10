@@ -100,11 +100,7 @@ readinessProbe:
 adapter:
   port: 8080
   engineName: argo
-  capabilities:
-    - logs
-    - events
-    - cancel
-    - delete
+  capabilities: []
   secretRefs: []
 
 engine:

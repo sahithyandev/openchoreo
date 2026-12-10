@@ -31,6 +31,7 @@ DOCKER_BUILD_IMAGES := \
 	openchoreo-api:$(PROJECT_DIR)/cmd/openchoreo-api/Dockerfile:$(PROJECT_DIR) \
 	observer:$(PROJECT_DIR)/cmd/observer/Dockerfile:$(PROJECT_DIR) \
 	event-forwarder:$(PROJECT_DIR)/cmd/event-forwarder/Dockerfile:$(PROJECT_DIR) \
+	argo-module-adapter:$(PROJECT_DIR)/install/helm/openchoreo-argo-module/adapter/Dockerfile:$(PROJECT_DIR) \
 	sre-agent:$(PROJECT_DIR)/agents/sre-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	finops-agent:$(PROJECT_DIR)/agents/finops-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	portal-assistant:$(PROJECT_DIR)/agents/portal-assistant/Dockerfile:$(PROJECT_DIR)/agents \
@@ -80,6 +81,7 @@ docker.build.quick-start: go.build-multiarch.occ
 docker.build.openchoreo-api: go.build-multiarch.openchoreo-api
 docker.build.observer: go.build-multiarch.observer
 docker.build.event-forwarder: go.build-multiarch.event-forwarder
+docker.build.argo-module-adapter: go.build-multiarch.argo-module-adapter
 docker.build.sre-agent:  # Python project - no Go build dependency
 docker.build.finops-agent:  # Python project - no Go build dependency
 docker.build.portal-assistant:  # Python project - no Go build dependency
