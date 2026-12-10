@@ -3,6 +3,9 @@ kind: ClusterWorkflowEngine
 metadata:
   name: tekton
 spec:
+  workflowPlaneRef:
+    kind: ClusterWorkflowPlane
+    name: default
   type: Internal
   adapter:
     target: tekton

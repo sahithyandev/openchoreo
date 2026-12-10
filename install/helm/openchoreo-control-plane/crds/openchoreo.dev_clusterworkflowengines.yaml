@@ -69,9 +69,28 @@ spec:
                 - Internal
                 - External
                 type: string
+              workflowPlaneRef:
+                description: WorkflowPlaneRef identifies the ClusterWorkflowPlane
+                  where the adapter route is configured.
+                properties:
+                  kind:
+                    description: Kind is the kind of workflow plane. Must be ClusterWorkflowPlane.
+                    enum:
+                    - ClusterWorkflowPlane
+                    type: string
+                  name:
+                    description: Name is the name of the ClusterWorkflowPlane resource
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
             required:
             - adapter
             - type
+            - workflowPlaneRef
             type: object
           status:
             description: ClusterWorkflowEngineStatus defines the observed state of

@@ -3,6 +3,9 @@ kind: ClusterWorkflowEngine
 metadata:
   name: argo
 spec:
+  workflowPlaneRef:
+    kind: ClusterWorkflowPlane
+    name: default
   type: Internal
   adapter:
     target: argo

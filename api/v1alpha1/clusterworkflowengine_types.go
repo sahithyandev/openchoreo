@@ -24,6 +24,10 @@ type ClusterWorkflowEngineAdapter struct {
 
 // ClusterWorkflowEngineSpec defines the desired state of ClusterWorkflowEngine.
 type ClusterWorkflowEngineSpec struct {
+	// WorkflowPlaneRef identifies the ClusterWorkflowPlane where the adapter route is configured.
+	// +kubebuilder:validation:Required
+	WorkflowPlaneRef ClusterWorkflowPlaneRef `json:"workflowPlaneRef"`
+
 	// Type identifies whether the engine runs inside Kubernetes or is external.
 	// +kubebuilder:validation:Enum=Internal;External
 	// +kubebuilder:validation:Required
