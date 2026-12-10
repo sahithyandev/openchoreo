@@ -7,12 +7,31 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// ClusterWorkflowEngineAdapter identifies the workflow engine adapter route.
+type ClusterWorkflowEngineAdapter struct {
+	// Target is the route name configured on the cluster agent for this adapter.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Target string `json:"target"`
+
+	// APIVersion is the version of the OpenChoreo workflow engine adapter API.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	APIVersion string `json:"apiVersion"`
+}
+
 // ClusterWorkflowEngineSpec defines the desired state of ClusterWorkflowEngine.
 type ClusterWorkflowEngineSpec struct {
 	// Type identifies whether the engine runs inside Kubernetes or is external.
 	// +kubebuilder:validation:Enum=Internal;External
 	// +kubebuilder:validation:Required
 	Type string `json:"type"`
+
+	// Adapter identifies the workflow engine adapter and its API version.
+	// +kubebuilder:validation:Required
+	Adapter ClusterWorkflowEngineAdapter `json:"adapter"`
 }
 
 // ClusterWorkflowEngineStatus defines the observed state of ClusterWorkflowEngine.

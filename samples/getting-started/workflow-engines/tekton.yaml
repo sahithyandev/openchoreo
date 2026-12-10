@@ -4,3 +4,6 @@ metadata:
   name: tekton
 spec:
   type: Internal
+  adapter:
+    target: tekton
+    apiVersion: v1alpha1
