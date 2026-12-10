@@ -39,6 +39,11 @@ rules:
   - pods/status
   - events
   verbs: ["get", "list"]
+# HTTP requests to workflow engine adapter Services through the Kubernetes Service proxy
+- apiGroups: [""]
+  resources:
+  - services/proxy
+  verbs: ["get", "create", "update", "patch", "delete"]
 # Batch jobs
 - apiGroups: ["batch"]
   resources:

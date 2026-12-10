@@ -7,14 +7,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ClusterWorkflowEngineAdapter identifies the workflow engine adapter route.
+// ClusterWorkflowEngineAdapter identifies the workflow engine adapter service and API version.
 type ClusterWorkflowEngineAdapter struct {
-	// Target is the route name configured on the cluster agent for this adapter.
+	// ServiceRef identifies the Kubernetes Service that exposes the adapter in the workflow plane.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
-	Target string `json:"target"`
+	ServiceRef ClusterWorkflowEngineAdapterServiceRef `json:"serviceRef"`
 
 	// APIVersion is the version of the OpenChoreo workflow engine adapter API.
 	// +kubebuilder:validation:Required
@@ -22,9 +19,32 @@ type ClusterWorkflowEngineAdapter struct {
 	APIVersion string `json:"apiVersion"`
 }
 
+// ClusterWorkflowEngineAdapterServiceRef identifies the Kubernetes Service that serves an adapter.
+type ClusterWorkflowEngineAdapterServiceRef struct {
+	// Name is the name of the adapter Service.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Namespace is the namespace containing the adapter Service.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Namespace string `json:"namespace"`
+
+	// Port is the Service port used by the adapter.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+}
+
 // ClusterWorkflowEngineSpec defines the desired state of ClusterWorkflowEngine.
 type ClusterWorkflowEngineSpec struct {
-	// WorkflowPlaneRef identifies the ClusterWorkflowPlane where the adapter route is configured.
+	// WorkflowPlaneRef identifies the ClusterWorkflowPlane where the adapter Service is installed.
 	// +kubebuilder:validation:Required
 	WorkflowPlaneRef ClusterWorkflowPlaneRef `json:"workflowPlaneRef"`
 

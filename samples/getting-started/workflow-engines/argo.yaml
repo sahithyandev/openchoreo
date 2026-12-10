@@ -8,5 +8,8 @@ spec:
     name: default
   type: Internal
   adapter:
-    target: argo
+    serviceRef:
+      name: argo-adapter
+      namespace: openchoreo-workflow-plane
+      port: 8080
     apiVersion: v1alpha1

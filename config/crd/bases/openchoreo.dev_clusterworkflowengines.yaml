@@ -52,16 +52,37 @@ spec:
                       engine adapter API.
                     minLength: 1
                     type: string
-                  target:
-                    description: Target is the route name configured on the cluster
-                      agent for this adapter.
-                    maxLength: 63
-                    minLength: 1
-                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-                    type: string
+                  serviceRef:
+                    description: ServiceRef identifies the Kubernetes Service that
+                      exposes the adapter in the workflow plane.
+                    properties:
+                      name:
+                        description: Name is the name of the adapter Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                      namespace:
+                        description: Namespace is the namespace containing the adapter
+                          Service.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                      port:
+                        description: Port is the Service port used by the adapter.
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                    required:
+                    - name
+                    - namespace
+                    - port
+                    type: object
                 required:
                 - apiVersion
-                - target
+                - serviceRef
                 type: object
               type:
                 description: Type identifies whether the engine runs inside Kubernetes
@@ -72,7 +93,7 @@ spec:
                 type: string
               workflowPlaneRef:
                 description: WorkflowPlaneRef identifies the ClusterWorkflowPlane
-                  where the adapter route is configured.
+                  where the adapter Service is installed.
                 properties:
                   kind:
                     description: Kind is the kind of workflow plane. Must be ClusterWorkflowPlane.
