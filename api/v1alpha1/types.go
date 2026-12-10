@@ -167,6 +167,15 @@ type ClusterWorkflowPlaneRef struct {
 	Name string `json:"name"`
 }
 
+// WorkflowEngineRef identifies a registered workflow engine.
+type WorkflowEngineRef struct {
+	// Name is the name of the ClusterWorkflowEngine resource.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+}
+
 // ObservabilityPlaneRefKind defines the kind of observability plane referenced
 // +kubebuilder:validation:Enum=ObservabilityPlane;ClusterObservabilityPlane
 type ObservabilityPlaneRefKind string

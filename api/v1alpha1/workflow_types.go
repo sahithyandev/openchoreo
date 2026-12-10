@@ -16,6 +16,12 @@ import (
 // with developer-facing schemas and CEL-based resource rendering.
 // PE-controlled parameters should be hardcoded directly in the template.
 type WorkflowSpec struct {
+	// EngineRef identifies the workflow engine used to execute this workflow.
+	// Defaults to the engine named "argo" when omitted.
+	// +optional
+	// +kubebuilder:default={name: "argo"}
+	EngineRef *WorkflowEngineRef `json:"engineRef,omitempty"`
+
 	// WorkflowPlaneRef references the WorkflowPlane or ClusterWorkflowPlane for this workflow's operations.
 	// Defaults to ClusterWorkflowPlane named "default" when omitted.
 	// +optional

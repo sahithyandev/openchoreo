@@ -10298,6 +10298,10 @@ components:
       required:
         - runTemplate
       properties:
+        engineRef:
+          description: Reference to the ClusterWorkflowEngine used to execute this workflow. Defaults to the engine named "argo" when omitted.
+          allOf:
+            - $ref: '#/components/schemas/WorkflowEngineRef'
         workflowPlaneRef:
           description: Reference to the WorkflowPlane or ClusterWorkflowPlane for this workflow's operations. Defaults to ClusterWorkflowPlane named "default" when omitted.
           allOf:
@@ -10338,6 +10342,19 @@ components:
           type: string
           description: Name of the workflow plane resource
           example: default
+
+    WorkflowEngineRef:
+      type: object
+      description: Reference to a ClusterWorkflowEngine
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Name of the ClusterWorkflowEngine resource
+          minLength: 1
+          maxLength: 63
+          example: argo
 
     SchemaSection:
       type: object
@@ -10452,6 +10469,10 @@ components:
       required:
         - runTemplate
       properties:
+        engineRef:
+          description: Reference to the ClusterWorkflowEngine used to execute this workflow. Defaults to the engine named "argo" when omitted.
+          allOf:
+            - $ref: '#/components/schemas/WorkflowEngineRef'
         workflowPlaneRef:
           description: Reference to the ClusterWorkflowPlane for this workflow's build operations. Defaults to ClusterWorkflowPlane named "default" when omitted.
           allOf:

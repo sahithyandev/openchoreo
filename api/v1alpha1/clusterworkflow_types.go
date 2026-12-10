@@ -12,6 +12,12 @@ import (
 // ClusterWorkflow is a cluster-scoped version of Workflow that can be
 // referenced by Components across all namespaces via ClusterComponentType.
 type ClusterWorkflowSpec struct {
+	// EngineRef identifies the workflow engine used to execute this workflow.
+	// Defaults to the engine named "argo" when omitted.
+	// +optional
+	// +kubebuilder:default={name: "argo"}
+	EngineRef *WorkflowEngineRef `json:"engineRef,omitempty"`
+
 	// WorkflowPlaneRef references the ClusterWorkflowPlane for this workflow's operations.
 	// Defaults to ClusterWorkflowPlane named "default" when omitted.
 	// +optional
