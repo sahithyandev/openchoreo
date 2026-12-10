@@ -2955,6 +2955,292 @@ spec:
                 property: value
 
 ---
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterWorkflow
+metadata:
+  name: dockerfile-builder-tekton
+  labels:
+    openchoreo.dev/workflow-type: "component"
+  annotations:
+    openchoreo.dev/description: "Build with a provided Dockerfile/Containerfile/Podmanfile"
+    openchoreo.dev/tekton-task-prerequisites: "Install the openchoreo-checkout-source, openchoreo-containerfile-build, openchoreo-publish-image, and openchoreo-generate-workload Tasks in the WorkflowRun namespace."
+spec:
+  workflowPlaneRef:
+    kind: ClusterWorkflowPlane
+    name: default
+  ttlAfterCompletion: "1d"
+  parameters:
+    openAPIV3Schema:
+      type: object
+      required:
+        - repository
+      properties:
+        repository:
+          type: object
+          description: "Git repository configuration"
+          required:
+            - url
+          properties:
+            url:
+              type: string
+              description: "Git repository URL"
+              x-openchoreo-component-parameter-repository-url: true
+            secretRef:
+              type: string
+              default: ""
+              description: "Secret reference name for Git credentials"
+              x-openchoreo-component-parameter-repository-secret-ref: true
+            revision:
+              type: object
+              default: {}
+              properties:
+                branch:
+                  type: string
+                  default: main
+                  description: "Git branch to checkout"
+                  x-openchoreo-component-parameter-repository-branch: true
+                commit:
+                  type: string
+                  default: ""
+                  description: "Git commit SHA or reference (optional, defaults to latest)"
+                  x-openchoreo-component-parameter-repository-commit: true
+            appPath:
+              type: string
+              default: "."
+              description: "Path to the application directory within the repository"
+              x-openchoreo-component-parameter-repository-app-path: true
+        docker:
+          type: object
+          default: {}
+          description: "Docker build configuration"
+          properties:
+            context:
+              type: string
+              default: "."
+              description: "Docker build context path relative to the repository root"
+            filePath:
+              type: string
+              default: "./Dockerfile"
+              description: "Path to the Dockerfile relative to the repository root"
+        buildEnv:
+          type: array
+          default: []
+          description: "Environment variables available during the build (passed as --env to podman build). Reference: https://docs.podman.io/en/stable/markdown/podman-build.1.html#env-env-value"
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                description: "Environment variable name"
+              value:
+                type: string
+                description: "Environment variable value"
+        buildArgs:
+          type: array
+          default: []
+          description: "Docker build arguments declared with ARG in the Dockerfile (passed as --build-arg). Reference: https://docs.podman.io/en/stable/markdown/podman-build.1.html#build-arg-arg-value"
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                description: "Build argument name"
+              value:
+                type: string
+                description: "Build argument value"
+  runTemplate:
+    apiVersion: tekton.dev/v1
+    kind: PipelineRun
+    metadata:
+      name: ${metadata.workflowRunName}
+      namespace: ${metadata.namespace}
+    spec:
+      pipelineSpec:
+        workspaces:
+          - name: source
+        params:
+          - name: repository
+            type: string
+          - name: revision
+            type: string
+          - name: docker-context
+            type: string
+          - name: dockerfile-path
+            type: string
+          - name: image
+            type: string
+          - name: build-env
+            type: string
+          - name: build-args
+            type: string
+          - name: git-secret
+            type: string
+          - name: registry-push-secret
+            type: string
+        tasks:
+          - name: checkout-source
+            taskRef:
+              name: openchoreo-checkout-source
+            params:
+              - name: repository
+                value: $(params.repository)
+              - name: revision
+                value: $(params.revision)
+              - name: git-secret
+                value: $(params.git-secret)
+            workspaces:
+              - name: source
+                workspace: source
+          - name: build-image
+            runAfter: [checkout-source]
+            taskRef:
+              name: openchoreo-containerfile-build
+            params:
+              - name: docker-context
+                value: $(params.docker-context)
+              - name: dockerfile-path
+                value: $(params.dockerfile-path)
+              - name: image
+                value: $(params.image)
+              - name: build-env
+                value: $(params.build-env)
+              - name: build-args
+                value: $(params.build-args)
+            workspaces:
+              - name: source
+                workspace: source
+          - name: publish-image
+            runAfter: [build-image]
+            taskRef:
+              name: openchoreo-publish-image
+            params:
+              - name: image
+                value: $(params.image)
+              - name: registry-push-secret
+                value: $(params.registry-push-secret)
+            workspaces:
+              - name: source
+                workspace: source
+          - name: generate-workload-cr
+            runAfter: [publish-image]
+            taskRef:
+              name: openchoreo-generate-workload
+            params:
+              - name: image
+                value: $(tasks.publish-image.results.image)
+              - name: run-name
+                value: ${metadata.workflowRunName}
+              - name: release-line
+                value: "${'openchoreo.dev/release-line' in metadata.labels ? metadata.labels['openchoreo.dev/release-line'] : ''}"
+              - name: source-repository
+                value: ${parameters.repository.url}
+              - name: source-commit
+                value: $(tasks.checkout-source.results.commit-sha)
+              - name: source-branch
+                value: $(tasks.checkout-source.results.source-branch)
+              - name: source-authored-at
+                value: $(tasks.checkout-source.results.commit-authored-at)
+              - name: project-name
+                value: ${metadata.labels['openchoreo.dev/project']}
+              - name: component-name
+                value: ${metadata.labels['openchoreo.dev/component']}
+              - name: namespace-name
+                value: ${metadata.namespaceName}
+              - name: app-path
+                value: ${parameters.repository.appPath}
+            workspaces:
+              - name: source
+                workspace: source
+        results:
+          - name: image
+            value: $(tasks.publish-image.results.image)
+      params:
+        - name: repository
+          value: ${parameters.repository.url}
+        - name: revision
+          value: "${parameters.repository.revision.commit != '' ? parameters.repository.revision.commit : parameters.repository.revision.branch}"
+        - name: docker-context
+          value: ${parameters.docker.context}
+        - name: dockerfile-path
+          value: ${parameters.docker.filePath}
+        - name: image
+          value: "ttl.sh/openchoreo-builds/${metadata.namespaceName}-${metadata.labels['openchoreo.dev/project']}-${metadata.labels['openchoreo.dev/component']}:${'openchoreo.dev/release-line' in metadata.labels ? 'v1-' + metadata.labels['openchoreo.dev/release-line'] : 'v1'}"
+        - name: build-env
+          value: ${string(parameters.buildEnv)}
+        - name: build-args
+          value: ${string(parameters.buildArgs)}
+        - name: git-secret
+          value: ${metadata.workflowRunName}-git-secret
+        - name: registry-push-secret
+          value: ${metadata.workflowRunName}-registry-push-secret
+      workspaces:
+        - name: source
+          volumeClaimTemplate:
+            spec:
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests:
+                  storage: 2Gi
+  externalRefs:
+    - id: git-secret-reference
+      apiVersion: openchoreo.dev/v1alpha1
+      kind: SecretReference
+      name: ${parameters.repository.secretRef}
+  resources:
+    - id: git-secret
+      includeWhen: ${has(parameters.repository.secretRef) && parameters.repository.secretRef != ""}
+      template:
+        apiVersion: external-secrets.io/v1
+        kind: ExternalSecret
+        metadata:
+          name: ${metadata.workflowRunName}-git-secret
+          namespace: ${metadata.namespace}
+        spec:
+          refreshInterval: 15s
+          secretStoreRef:
+            kind: ClusterSecretStore
+            name: ${workflowplane.secretStore}
+          target:
+            name: ${metadata.workflowRunName}-git-secret
+            creationPolicy: Owner
+            template:
+              type: ${externalRefs['git-secret-reference'].spec.template.type}
+          data: |
+            ${externalRefs['git-secret-reference'].spec.data.map(secret, {
+              "secretKey": secret.secretKey,
+              "remoteRef": {
+                "key": secret.remoteRef.key,
+                "property": has(secret.remoteRef.property) && secret.remoteRef.property != "" ? secret.remoteRef.property : oc_omit()
+              }
+            })}
+    - id: registry-push-secret
+      template:
+        apiVersion: external-secrets.io/v1
+        kind: ExternalSecret
+        metadata:
+          name: ${metadata.workflowRunName}-registry-push-secret
+          namespace: ${metadata.namespace}
+        spec:
+          refreshInterval: 15s
+          secretStoreRef:
+            name: ${workflowplane.secretStore}
+            kind: ClusterSecretStore
+          target:
+            name: ${metadata.workflowRunName}-registry-push-secret
+            creationPolicy: Owner
+            template:
+              type: kubernetes.io/dockerconfigjson
+              data:
+                .dockerconfigjson: "{{ .registrysecret | toString }}"
+          data:
+            - secretKey: registrysecret
+              remoteRef:
+                key: registry-push-secret
+                property: value
+
+---
 ---
 apiVersion: openchoreo.dev/v1alpha1
 kind: ClusterTrait
