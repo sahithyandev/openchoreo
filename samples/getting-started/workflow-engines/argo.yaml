@@ -1,0 +1,6 @@
+apiVersion: openchoreo.dev/v1alpha1
+kind: ClusterWorkflowEngine
+metadata:
+  name: argo
+spec:
+  type: Internal
