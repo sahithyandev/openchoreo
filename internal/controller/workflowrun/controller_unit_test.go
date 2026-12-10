@@ -597,22 +597,22 @@ func TestExtractTaskNameFromArgoNodeName(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// extractArgoTasksFromWorkflowNodes
+// extractWorkflowTasksFromNodes
 // ---------------------------------------------------------------------------
 
-func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
+func TestExtractWorkflowTasksFromNodes(t *testing.T) {
 	startTime := metav1.NewTime(time.Date(2025, 6, 1, 10, 0, 0, 0, time.UTC))
 	finishTime := metav1.NewTime(time.Date(2025, 6, 1, 10, 5, 0, 0, time.UTC))
 
 	t.Run("nil nodes returns nil", func(t *testing.T) {
-		tasks := extractArgoTasksFromWorkflowNodes(nil)
+		tasks := extractWorkflowTasksFromNodes(nil)
 		if tasks != nil {
 			t.Errorf("expected nil, got %v", tasks)
 		}
 	})
 
 	t.Run("empty nodes returns empty slice", func(t *testing.T) {
-		tasks := extractArgoTasksFromWorkflowNodes(argoproj.Nodes{})
+		tasks := extractWorkflowTasksFromNodes(argoproj.Nodes{})
 		if len(tasks) != 0 {
 			t.Errorf("expected 0 tasks, got %d", len(tasks))
 		}
@@ -639,7 +639,7 @@ func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
 				Phase:       argoproj.NodeRunning,
 			},
 		}
-		tasks := extractArgoTasksFromWorkflowNodes(nodes)
+		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
 			t.Fatalf("expected 1 task, got %d", len(tasks))
 		}
@@ -669,7 +669,7 @@ func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
 				Phase:       argoproj.NodeRunning,
 			},
 		}
-		tasks := extractArgoTasksFromWorkflowNodes(nodes)
+		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 3 {
 			t.Fatalf("expected 3 tasks, got %d", len(tasks))
 		}
@@ -692,7 +692,7 @@ func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
 				FinishedAt:  finishTime,
 			},
 		}
-		tasks := extractArgoTasksFromWorkflowNodes(nodes)
+		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
 			t.Fatalf("expected 1 task, got %d", len(tasks))
 		}
@@ -712,7 +712,7 @@ func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
 				Phase: argoproj.NodeSucceeded,
 			},
 		}
-		tasks := extractArgoTasksFromWorkflowNodes(nodes)
+		tasks := extractWorkflowTasksFromNodes(nodes)
 		if len(tasks) != 1 {
 			t.Fatalf("expected 1 task, got %d", len(tasks))
 		}
@@ -731,7 +731,7 @@ func TestExtractArgoTasksFromWorkflowNodes(t *testing.T) {
 				Message:     "OOMKilled",
 			},
 		}
-		tasks := extractArgoTasksFromWorkflowNodes(nodes)
+		tasks := extractWorkflowTasksFromNodes(nodes)
 		if tasks[0].Phase != string(argoproj.NodeFailed) {
 			t.Errorf("expected phase %q, got %q", argoproj.NodeFailed, tasks[0].Phase)
 		}

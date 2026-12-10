@@ -25,7 +25,6 @@ import (
 	kubernetesClient "github.com/openchoreo/openchoreo/internal/clients/kubernetes"
 	"github.com/openchoreo/openchoreo/internal/cmdutil"
 	"github.com/openchoreo/openchoreo/internal/controller"
-	argoproj "github.com/openchoreo/openchoreo/internal/dataplane/kubernetes/types/argoproj.io/workflow/v1alpha1"
 	workflowpipeline "github.com/openchoreo/openchoreo/internal/pipeline/workflow"
 	"github.com/openchoreo/openchoreo/internal/template"
 )
@@ -186,7 +185,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 
 	// Sync existing workflow run status
 	if workflowRun.Status.RunReference != nil && workflowRun.Status.RunReference.Name != "" && workflowRun.Status.RunReference.Namespace != "" {
-		runResource := &argoproj.Workflow{}
+		runResource := &unstructured.Unstructured{}
+		runResource.SetAPIVersion(workflowRun.Status.RunReference.APIVersion)
+		runResource.SetKind(workflowRun.Status.RunReference.Kind)
 		err = wpClient.Get(ctx, types.NamespacedName{
 			Name:      workflowRun.Status.RunReference.Name,
 			Namespace: workflowRun.Status.RunReference.Namespace,
@@ -322,20 +323,25 @@ func (r *Reconciler) ensureRunResource(
 
 func (r *Reconciler) syncWorkflowRunStatus(
 	workflowRun *openchoreodevv1alpha1.WorkflowRun,
-	runResource *argoproj.Workflow,
+	runResource client.Object,
 ) ctrl.Result {
-	// Extract and update tasks from argo workflow nodes
-	// This should be extended to support other workflow engines in the future
-	workflowRun.Status.Tasks = extractArgoTasksFromWorkflowNodes(runResource.Status.Nodes)
+	rawRunResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(runResource)
+	if err != nil {
+		return ctrl.Result{Requeue: true}
+	}
+	status, _, _ := unstructured.NestedMap(rawRunResource, "status")
+	phase, _, _ := unstructured.NestedString(status, "phase")
+	nodes, _, _ := unstructured.NestedMap(status, "nodes")
+	workflowRun.Status.Tasks = extractWorkflowTasksFromNodes(nodes)
 
-	switch runResource.Status.Phase {
-	case argoproj.WorkflowRunning:
+	switch phase {
+	case "Running":
 		setWorkflowRunningCondition(workflowRun)
 		return ctrl.Result{RequeueAfter: 20 * time.Second}
-	case argoproj.WorkflowSucceeded:
+	case "Succeeded":
 		setWorkflowSucceededCondition(workflowRun)
 		return ctrl.Result{Requeue: true}
-	case argoproj.WorkflowFailed, argoproj.WorkflowError:
+	case "Failed", "Error":
 		setWorkflowFailedCondition(workflowRun)
 		return ctrl.Result{}
 	default:
@@ -633,45 +639,57 @@ type taskWithOrder struct {
 	order int
 }
 
-// extractArgoTasksFromWorkflowNodes extracts workflow tasks from Argo Workflow nodes.
-// It filters nodes by type "Pod" (actual step executions) and orders them by their
-// step index extracted from the node name (e.g., "workflow-name[0].step-name").
-func extractArgoTasksFromWorkflowNodes(nodes argoproj.Nodes) []openchoreodevv1alpha1.WorkflowTask {
-	if nodes == nil {
+// extractWorkflowTasksFromNodes extracts workflow tasks from the raw node status
+// map. It filters nodes by type "Pod" and orders them by the step index in their
+// name (e.g., "workflow-name[0].step-name").
+func extractWorkflowTasksFromNodes(rawNodes any) []openchoreodevv1alpha1.WorkflowTask {
+	if rawNodes == nil {
 		return nil
 	}
+	nodes, err := runtime.DefaultUnstructuredConverter.ToUnstructured(map[string]any{"nodes": rawNodes})
+	if err != nil {
+		return nil
+	}
+	nodes, _, _ = unstructured.NestedMap(nodes, "nodes")
 
 	// Collect Pod nodes with their order index
 	tasksWithOrder := make([]taskWithOrder, 0, len(nodes))
 
-	for _, node := range nodes {
-		// Only consider Pod nodes - these are the actual step executions
-		if node.Type != argoproj.NodeTypePod {
+	for _, rawNode := range nodes {
+		node, ok := rawNode.(map[string]any)
+		if !ok {
 			continue
 		}
+		nodeType, _, _ := unstructured.NestedString(node, "type")
+		// Only consider Pod nodes - these are the actual step executions
+		if nodeType != "Pod" {
+			continue
+		}
+		nodeName, _, _ := unstructured.NestedString(node, "name")
+		displayName, _, _ := unstructured.NestedString(node, "displayName")
+		phase, _, _ := unstructured.NestedString(node, "phase")
+		message, _, _ := unstructured.NestedString(node, "message")
 
 		// Extract order from node name (e.g., "workflow-name[0].step-name" -> 0)
-		order := extractArgoStepOrderFromNodeName(node.Name)
+		order := extractArgoStepOrderFromNodeName(nodeName)
 
 		// Extract task name: prefer DisplayName, fallback to parsing node name
-		taskName := node.DisplayName
+		taskName := displayName
 		if taskName == "" {
-			taskName = extractTaskNameFromArgoNodeName(node.Name)
+			taskName = extractTaskNameFromArgoNodeName(nodeName)
 		}
 
 		task := openchoreodevv1alpha1.WorkflowTask{
 			Name:    taskName,
-			Phase:   string(node.Phase),
-			Message: node.Message,
+			Phase:   phase,
+			Message: message,
 		}
 
 		// Set timestamps if available
-		if !node.StartedAt.IsZero() {
-			startedAt := node.StartedAt
+		if startedAt, ok := nestedTime(node, "startedAt"); ok {
 			task.StartedAt = &startedAt
 		}
-		if !node.FinishedAt.IsZero() {
-			finishedAt := node.FinishedAt
+		if finishedAt, ok := nestedTime(node, "finishedAt"); ok {
 			task.CompletedAt = &finishedAt
 		}
 
@@ -696,6 +714,18 @@ func extractArgoTasksFromWorkflowNodes(nodes argoproj.Nodes) []openchoreodevv1al
 	}
 
 	return tasks
+}
+
+func nestedTime(object map[string]any, field string) (metav1.Time, bool) {
+	value, _, err := unstructured.NestedString(object, field)
+	if err != nil || value == "" {
+		return metav1.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return metav1.Time{}, false
+	}
+	return metav1.NewTime(parsed), true
 }
 
 // extractArgoStepOrderFromNodeName extracts the step order from a node name.
