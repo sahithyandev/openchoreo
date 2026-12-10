@@ -60,6 +60,17 @@ type ClusterWorkflowEngineSpec struct {
 
 // ClusterWorkflowEngineStatus defines the observed state of ClusterWorkflowEngine.
 type ClusterWorkflowEngineStatus struct {
+	// ObservedGeneration is the generation for which the adapter status was observed.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Conditions represent the latest observations of the adapter's health.
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// Capabilities lists the optional features reported by the adapter.
+	// +optional
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // +kubebuilder:object:root=true
