@@ -2965,6 +2965,8 @@ metadata:
     openchoreo.dev/description: "Build with a provided Dockerfile/Containerfile/Podmanfile"
     openchoreo.dev/tekton-task-prerequisites: "Install the openchoreo-checkout-source, openchoreo-containerfile-build, openchoreo-publish-image, and openchoreo-generate-workload Tasks in the WorkflowRun namespace."
 spec:
+  engineRef:
+    name: tekton
   workflowPlaneRef:
     kind: ClusterWorkflowPlane
     name: default
